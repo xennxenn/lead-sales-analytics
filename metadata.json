@@ -1,0 +1,6 @@
+{
+  "name": "Lead & Sales Analytics Dashboard",
+  "description": "ระบบวิเคราะห์ข้อมูล Lead และยอดขาย พร้อมแสดงผลผ่าน Dashboard รายงาน และการส่งออกข้อมูล",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
