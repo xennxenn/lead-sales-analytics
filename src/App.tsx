@@ -5,14 +5,15 @@ import {
   Calculator, LayoutDashboard, List, ChevronDown, X, BarChart3, 
   MousePointerClick, DollarSign, Database, RefreshCw, Check, 
   Trash2, Loader2, Cloud, Sparkles, HelpCircle, FileSpreadsheet,
-  Sliders, RotateCcw, TrendingUp, BarChart2, Radio, Wifi, WifiOff
+  Sliders, RotateCcw, TrendingUp, BarChart2, Radio, Wifi, WifiOff,
+  Folder, FolderPlus, GripVertical, Eye, EyeOff, Layers, Plus, Edit2
 } from 'lucide-react';
 
 import { LeadData, ColumnDef, FilterState, DrillDownState } from './types';
 import { GasHelpModal } from './components/GasHelpModal';
 
 // --- Embedded Default Google Apps Script URL ---
-const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz_pasaya_lead_analytics_app_v1/exec';
+const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx4JqI4fQLiq7WbAvlCUd-WE5wMuCkXS0QBh9myrpRon_4B0QiKO_XotnnOKJn4F26oZg/exec';
 
 const isValidGasUrl = (url: string): boolean => {
   if (!url || typeof url !== 'string') return false;
@@ -260,6 +261,12 @@ const AdsAliasManagerModal: React.FC<AdsAliasModalProps> = ({
 }) => {
   const [localMap, setLocalMap] = useState<Record<string, string>>(aliasMap);
   const [searchTerm, setSearchTerm] = useState('');
+  const [viewMode, setViewMode] = useState<'folders' | 'list'>('folders');
+  const [newFolderName, setNewFolderName] = useState('');
+  const [customFolders, setCustomFolders] = useState<string[]>([]);
+  const [draggedRaw, setDraggedRaw] = useState<string | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setLocalMap(aliasMap);
@@ -267,22 +274,34 @@ const AdsAliasManagerModal: React.FC<AdsAliasModalProps> = ({
 
   if (!isOpen) return null;
 
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 2500);
+  };
+
   const safeRawList = Array.isArray(rawAdsList) ? rawAdsList : [];
 
   const handleAutoGroup = () => {
     const updated = { ...localMap };
+    let count = 0;
     safeRawList.forEach(raw => {
       if (!raw || raw === '(ไม่มีข้อมูล)') return;
       const canonical = smartNormalizeAdsName(raw);
       if (canonical && canonical !== raw) {
         updated[raw] = canonical;
+        count++;
       }
     });
     setLocalMap(updated);
+    showToast(`จัดกลุ่มอัตโนมัติสำเร็จ ${count} รายการ!`);
   };
 
   const handleReset = () => {
-    setLocalMap({});
+    if (window.confirm('ยืนยันล้างการจัดกลุ่ม Ads ทั้งหมดหรือไม่?')) {
+      setLocalMap({});
+      setCustomFolders([]);
+      showToast('ล้างการจัดกลุ่มเรียบร้อยแล้ว');
+    }
   };
 
   const handleSave = () => {
@@ -290,19 +309,125 @@ const AdsAliasManagerModal: React.FC<AdsAliasModalProps> = ({
     onClose();
   };
 
+  const handleCreateFolder = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!newFolderName.trim()) return;
+    const name = newFolderName.trim();
+    if (!customFolders.includes(name)) {
+      setCustomFolders([...customFolders, name]);
+    }
+    setNewFolderName('');
+    showToast(`สร้างโฟลเดอร์ "${name}" เรียบร้อย! ลาก Ads มาใส่ในนี้ได้เลย`);
+  };
+
+  const handleAssignToFolder = (raw: string, folderName: string) => {
+    setLocalMap(prev => ({ ...prev, [raw]: folderName }));
+    showToast(`ย้าย "${raw}" เข้าสู่โฟลเดอร์ "${folderName}" แล้ว`);
+  };
+
+  const handleRemoveFromFolder = (raw: string) => {
+    setLocalMap(prev => {
+      const next = { ...prev };
+      delete next[raw];
+      return next;
+    });
+  };
+
+  // Drag & Drop Handlers
+  const handleDragStart = (e: React.DragEvent, raw: string) => {
+    e.dataTransfer.setData('text/plain', raw);
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedRaw(raw);
+  };
+
+  const handleDragOver = (e: React.DragEvent, targetName: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverTarget !== targetName) {
+      setDragOverTarget(targetName);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOverTarget(null);
+  };
+
+  const handleDropToFolder = (e: React.DragEvent, folderName: string) => {
+    e.preventDefault();
+    const raw = e.dataTransfer.getData('text/plain') || draggedRaw;
+    if (raw) {
+      handleAssignToFolder(raw, folderName);
+    }
+    setDraggedRaw(null);
+    setDragOverTarget(null);
+  };
+
+  const handleDropToRawItem = (e: React.DragEvent, targetRaw: string) => {
+    e.preventDefault();
+    const sourceRaw = e.dataTransfer.getData('text/plain') || draggedRaw;
+    if (sourceRaw && sourceRaw !== targetRaw) {
+      const targetFolder = localMap[targetRaw] || smartNormalizeAdsName(targetRaw) || targetRaw;
+      setLocalMap(prev => ({
+        ...prev,
+        [sourceRaw]: targetFolder,
+        [targetRaw]: targetFolder
+      }));
+      showToast(`รวมกลุ่ม "${sourceRaw}" และ "${targetRaw}" เป็นกลุ่ม "${targetFolder}" เรียบร้อย!`);
+    }
+    setDraggedRaw(null);
+    setDragOverTarget(null);
+  };
+
   const filteredRaw = safeRawList.filter(r => typeof r === 'string' && r.toLowerCase().includes(searchTerm.toLowerCase()));
+
+  // Collect folder names
+  const folderSet = new Set<string>(customFolders);
+  safeRawList.forEach(raw => {
+    if (localMap[raw] && localMap[raw].trim() !== '') {
+      folderSet.add(localMap[raw].trim());
+    }
+  });
+
+  const folderList = Array.from(folderSet).sort();
+
+  // Group raw ads into folders
+  const folderContents: Record<string, string[]> = {};
+  folderList.forEach(f => { folderContents[f] = []; });
+  
+  const unassignedRaws: string[] = [];
+
+  filteredRaw.forEach(raw => {
+    const assigned = localMap[raw];
+    if (assigned && assigned.trim() !== '') {
+      if (!folderContents[assigned]) {
+        folderContents[assigned] = [];
+      }
+      folderContents[assigned].push(raw);
+    } else {
+      unassignedRaws.push(raw);
+    }
+  });
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden border border-slate-200 relative">
+        {/* Toast Notification */}
+        {toastMessage && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[120] bg-emerald-600 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+            <Check size={14} /> {toastMessage}
+          </div>
+        )}
+
+        {/* Modal Header */}
         <div className="p-5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
           <div>
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <Sliders size={20} className="text-blue-600" />
-              จัดการกลุ่ม Ads & ชื่อย่อ (Ads Grouping & Aliases)
+              <FolderPlus size={20} className="text-blue-600" />
+              จัดการกลุ่ม Ads & โฟลเดอร์ (Drag & Drop Ads Folders)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              รวมชื่อ Ads ที่สะกดต่างกัน หรือใส่ข้อมูลไม่ครบ ให้เป็นกลุ่ม Ads เดียวกันอัตโนมัติ
+              ลากเมาส์จับ Ads มารวมเข้าโฟลเดอร์เดียวกัน หรือกด "จัดกลุ่มอัตโนมัติ" เพื่อรวบชื่อใกล้เคียงกันได้ทันที
             </p>
           </div>
           <button onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 rounded-full transition-colors">
@@ -310,9 +435,28 @@ const AdsAliasManagerModal: React.FC<AdsAliasModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-            <Search size={14} className="text-slate-400" />
+        {/* Toolbar & Search */}
+        <div className="p-3.5 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          {/* View Mode Toggle */}
+          <div className="flex bg-slate-200 p-1 rounded-xl gap-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('folders')}
+              className={`px-3 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition ${viewMode === 'folders' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              <Folder size={14} /> มุมมองโฟลเดอร์ (Folders)
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition ${viewMode === 'list' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              <List size={14} /> มุมมองตาราง (List)
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 flex-1 max-w-xs">
+            <Search size={14} className="text-slate-400 shrink-0" />
             <input 
               type="text" 
               placeholder="ค้นหาชื่อ Ads Raw..." 
@@ -321,55 +465,429 @@ const AdsAliasManagerModal: React.FC<AdsAliasModalProps> = ({
               className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 w-full outline-none focus:ring-1 focus:ring-blue-500"
             />
           </div>
-          <div className="flex gap-2">
+
+          <div className="flex items-center gap-2">
             <button 
               type="button" 
               onClick={handleAutoGroup} 
               className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg shadow-sm flex items-center gap-1 transition"
             >
-              <Sparkles size={14} /> จัดกลุ่มอัตโนมัติ (Auto-Group)
+              <Sparkles size={14} /> จัดกลุ่มอัตโนมัติ
             </button>
             <button 
               type="button" 
               onClick={handleReset} 
               className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold px-3 py-1.5 rounded-lg transition"
             >
-              <RotateCcw size={14} /> ล้างการจัดกลุ่ม
+              <RotateCcw size={14} /> ล้างทั้งหมด
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-auto p-4 divide-y divide-slate-100">
-          {filteredRaw.length > 0 ? (
-            filteredRaw.map((raw, idx) => (
-              <div key={idx} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="sm:w-1/2">
-                  <span className="text-xs font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded mr-1.5">Raw</span>
-                  <span className="text-sm font-medium text-slate-800 break-all">{raw}</span>
-                </div>
-                <div className="sm:w-1/2 flex items-center gap-2">
-                  <span className="text-xs text-slate-400 font-semibold shrink-0">➔ กลุ่ม:</span>
-                  <input 
-                    type="text" 
-                    placeholder="กรอกชื่อกลุ่ม Ads..."
-                    value={localMap[raw] || ''}
-                    onChange={e => setLocalMap({ ...localMap, [raw]: e.target.value })}
-                    className="flex-1 border border-slate-300 rounded-lg px-3 py-1 text-sm font-medium focus:ring-1 focus:ring-blue-500 outline-none"
-                  />
-                </div>
+        {/* Modal Body */}
+        <div className="flex-1 overflow-auto p-4 bg-slate-50/50">
+          {viewMode === 'folders' ? (
+            <div className="space-y-6">
+              {/* Add New Folder Bar */}
+              <form onSubmit={handleCreateFolder} className="flex items-center gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+                <FolderPlus size={18} className="text-blue-500 shrink-0" />
+                <input
+                  type="text"
+                  placeholder="พิมพ์ชื่อโฟลเดอร์ Ads ใหม่ (เช่น Blackout, Pet Friendly)..."
+                  value={newFolderName}
+                  onChange={e => setNewFolderName(e.target.value)}
+                  className="flex-1 text-xs border border-slate-300 rounded-lg px-3 py-1.5 outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <button
+                  type="submit"
+                  disabled={!newFolderName.trim()}
+                  className="bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-sm transition flex items-center gap-1 shrink-0"
+                >
+                  <Plus size={14} /> สร้าง Folder ใหม่
+                </button>
+              </form>
+
+              {/* Folders Grid */}
+              <div>
+                <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <Folder size={15} className="text-amber-500" /> โฟลเดอร์กลุ่ม Ads ({folderList.length} โฟลเดอร์)
+                  <span className="text-[11px] font-normal text-slate-400 lowercase">(วาง Ads ที่ลากลงในกล่องโฟลเดอร์)</span>
+                </h4>
+
+                {folderList.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {folderList.map((folderName, fIdx) => {
+                      const items = folderContents[folderName] || [];
+                      const isTarget = dragOverTarget === `folder:${folderName}`;
+
+                      return (
+                        <div
+                          key={fIdx}
+                          onDragOver={e => handleDragOver(e, `folder:${folderName}`)}
+                          onDragLeave={handleDragLeave}
+                          onDrop={e => handleDropToFolder(e, folderName)}
+                          className={`bg-white rounded-2xl p-4 border transition-all duration-200 flex flex-col justify-between ${
+                            isTarget
+                              ? 'border-blue-500 ring-2 ring-blue-300 bg-blue-50/40 shadow-md scale-[1.01]'
+                              : 'border-slate-200 shadow-sm hover:border-slate-300'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
+                              <div className="flex items-center gap-2">
+                                <div className="p-1.5 bg-amber-50 text-amber-600 rounded-lg">
+                                  <Folder size={18} />
+                                </div>
+                                <div>
+                                  <span className="text-sm font-bold text-slate-800">{folderName}</span>
+                                  <span className="ml-2 text-xs text-slate-400 font-medium">({items.length} รายการ)</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Contained Ads List */}
+                            <div className="space-y-1.5 min-h-[50px] max-h-[160px] overflow-auto p-1">
+                              {items.length > 0 ? (
+                                items.map((raw, rIdx) => (
+                                  <div
+                                    key={rIdx}
+                                    draggable
+                                    onDragStart={e => handleDragStart(e, raw)}
+                                    className="flex items-center justify-between bg-slate-50 hover:bg-slate-100 p-2 rounded-lg border border-slate-200 text-xs cursor-grab active:cursor-grabbing group transition"
+                                  >
+                                    <div className="flex items-center gap-1.5 flex-1 min-w-0 pr-2">
+                                      <GripVertical size={14} className="text-slate-400 shrink-0" />
+                                      <span className="font-mono text-slate-700 truncate">{raw}</span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveFromFolder(raw)}
+                                      title="เอาออกจากโฟลเดอร์นี้"
+                                      className="text-slate-400 hover:text-red-500 p-1 rounded hover:bg-red-50 transition shrink-0"
+                                    >
+                                      <X size={13} />
+                                    </button>
+                                  </div>
+                                ))
+                              ) : (
+                                <div className="h-full flex flex-col items-center justify-center text-center p-4 border-2 border-dashed border-slate-200 rounded-xl text-slate-400 text-xs">
+                                  <Layers size={18} className="mb-1 opacity-50" />
+                                  <span>ลากเมาส์ปล่อย Ads ตรงนี้เพื่อเพิ่มเข้าโฟลเดอร์</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-3 pt-2 text-[11px] text-slate-400 text-right font-medium">
+                            {isTarget ? '👉 ปล่อยเพื่อใส่เข้าโฟลเดอร์นี้' : 'ลากไฟล์มาวางที่นี่ได้'}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="p-8 text-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-400 text-xs">
+                    ยังไม่มีโฟลเดอร์กลุ่ม Ads กดปุ่ม "จัดกลุ่มอัตโนมัติ" หรือ "สร้าง Folder ใหม่" เพื่อเริ่มจัดกลุ่มได้เลย
+                  </div>
+                )}
               </div>
-            ))
+
+              {/* Unassigned Ads Section */}
+              {unassignedRaws.length > 0 && (
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Layers size={15} className="text-slate-500" /> Ads ที่ยังไม่ได้จัดกลุ่ม ({unassignedRaws.length} รายการ)
+                    </span>
+                    <span className="text-[11px] font-normal text-slate-400 lowercase">ลากเพื่อย้ายเข้าโฟลเดอร์ข้างบนได้</span>
+                  </h4>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-[220px] overflow-auto p-1">
+                    {unassignedRaws.map((raw, idx) => {
+                      const isTarget = dragOverTarget === `raw:${raw}`;
+                      return (
+                        <div
+                          key={idx}
+                          draggable
+                          onDragStart={e => handleDragStart(e, raw)}
+                          onDragOver={e => handleDragOver(e, `raw:${raw}`)}
+                          onDragLeave={handleDragLeave}
+                          onDrop={e => handleDropToRawItem(e, raw)}
+                          className={`flex items-center justify-between p-2 rounded-xl border text-xs cursor-grab active:cursor-grabbing transition group relative ${
+                            isTarget
+                              ? 'bg-blue-100 border-blue-500 ring-2 ring-blue-400 scale-[1.03] shadow-md z-10'
+                              : 'bg-slate-50 hover:bg-blue-50 border-slate-200 hover:border-blue-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1 pr-1">
+                            <GripVertical size={14} className="text-slate-400 shrink-0" />
+                            <span className="font-medium text-slate-800 truncate">{raw}</span>
+                          </div>
+                          {isTarget && (
+                            <span className="text-[10px] font-bold text-blue-700 bg-white px-1.5 py-0.5 rounded border border-blue-300 shrink-0 shadow-xs animate-pulse">
+                              👉 รวมกลุ่ม
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
-            <div className="text-center py-8 text-slate-400">ไม่พบรายการ Ads ในข้อมูล</div>
+            /* Table / List Drag View */
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden divide-y divide-slate-100">
+              {filteredRaw.length > 0 ? (
+                filteredRaw.map((raw, idx) => {
+                  const isTarget = dragOverTarget === `raw:${raw}`;
+                  return (
+                    <div
+                      key={idx}
+                      draggable
+                      onDragStart={e => handleDragStart(e, raw)}
+                      onDragOver={e => handleDragOver(e, `raw:${raw}`)}
+                      onDragLeave={handleDragLeave}
+                      onDrop={e => handleDropToRawItem(e, raw)}
+                      className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                        isTarget ? 'bg-blue-50 border-y-2 border-blue-400' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="sm:w-1/2 flex items-center gap-2 cursor-grab active:cursor-grabbing">
+                        <GripVertical size={16} className="text-slate-400 shrink-0" />
+                        <span className="text-xs font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">Raw</span>
+                        <span className="text-sm font-medium text-slate-800 break-all">{raw}</span>
+                      </div>
+                      <div className="sm:w-1/2 flex items-center gap-2">
+                        <span className="text-xs text-slate-400 font-semibold shrink-0">➔ โฟลเดอร์/กลุ่ม:</span>
+                        <input 
+                          type="text" 
+                          placeholder="พิมพ์ชื่อกลุ่ม Ads..."
+                          value={localMap[raw] || ''}
+                          onChange={e => setLocalMap({ ...localMap, [raw]: e.target.value })}
+                          className="flex-1 border border-slate-300 rounded-lg px-3 py-1 text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-center py-8 text-slate-400 text-xs">ไม่พบรายการ Ads ในข้อมูล</div>
+              )}
+            </div>
           )}
         </div>
 
+        {/* Modal Footer */}
+        <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
+          <div className="text-xs text-slate-500 font-medium">
+            💡 ลากเมาส์ปุ่มสัญลักษณ์ <GripVertical size={12} className="inline text-slate-400" /> เพื่อรวมกลุ่ม Ads
+          </div>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="px-4 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl transition">
+              ยกเลิก
+            </button>
+            <button onClick={handleSave} className="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md transition flex items-center gap-1.5">
+              <Check size={14} /> บันทึกการจัดกลุ่ม Ads
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Google Apps Script Web App Manager Modal ---
+interface GasManagerModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  scriptUrl: string;
+  onSaveScriptUrl: (newUrl: string) => void;
+  isScriptUrlHidden: boolean;
+  onToggleHidden: (hidden: boolean) => void;
+  onSyncNow: () => void;
+  onOpenHelp: () => void;
+}
+
+const GasManagerModal: React.FC<GasManagerModalProps> = ({
+  isOpen,
+  onClose,
+  scriptUrl,
+  onSaveScriptUrl,
+  isScriptUrlHidden,
+  onToggleHidden,
+  onSyncNow,
+  onOpenHelp
+}) => {
+  const [localUrl, setLocalUrl] = useState<string>(scriptUrl);
+  const [localHidden, setLocalHidden] = useState<boolean>(isScriptUrlHidden);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocalUrl(scriptUrl);
+    setLocalHidden(isScriptUrlHidden);
+  }, [scriptUrl, isScriptUrlHidden, isOpen]);
+
+  if (!isOpen) return null;
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 2500);
+  };
+
+  const handleResetDefault = () => {
+    setLocalUrl(DEFAULT_SCRIPT_URL);
+    showToast('รีเซ็ตเป็น URL ค่าเริ่มต้นเรียบร้อยแล้ว');
+  };
+
+  const handleCopyUrl = () => {
+    if (localUrl) {
+      navigator.clipboard.writeText(localUrl);
+      showToast('คัดลอก Web App URL เรียบร้อยแล้ว!');
+    }
+  };
+
+  const handleSave = () => {
+    onSaveScriptUrl(localUrl);
+    onToggleHidden(localHidden);
+    showToast('บันทึกการตั้งค่า Apps Script เรียบร้อย!');
+    setTimeout(() => onClose(), 400);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200 relative">
+        {/* Toast Notification */}
+        {toastMessage && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[120] bg-emerald-600 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+            <Check size={14} /> {toastMessage}
+          </div>
+        )}
+
+        {/* Modal Header */}
+        <div className="p-5 border-b border-slate-200 bg-slate-900 text-white flex justify-between items-center">
+          <div>
+            <h3 className="text-base font-bold flex items-center gap-2 text-white">
+              <Database size={20} className="text-emerald-400" />
+              จัดการการเชื่อมต่อ Google Apps Script Web App
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              ดูข้อมูลการเชื่อมต่อ แก้ไข Web App URL และตั้งค่าการเชื่อมต่อ Real-Time Sync
+            </p>
+          </div>
+          <button onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white rounded-full transition-colors">
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-6 space-y-5 bg-slate-50/50">
+          {/* Status Badge */}
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2.5">
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+              </span>
+              <div>
+                <span className="font-bold text-emerald-900">สถานะการเชื่อมต่อ: พร้อมซิงค์ข้อมูล Realtime</span>
+                <p className="text-[11px] text-emerald-700">เชื่อมต่อ Google Apps Script Web App สำหรับดึงข้อมูลเข้าแดชบอร์ด</p>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                onSyncNow();
+                showToast('กำลังซิงค์ข้อมูลจาก Cloud...');
+              }}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition flex items-center gap-1 shrink-0"
+            >
+              <RefreshCw size={13} /> Sync เดี๋ยวนี้
+            </button>
+          </div>
+
+          {/* Web App URL Input */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <Wifi size={15} className="text-blue-600" /> Web App URL (Google Apps Script):
+              </label>
+              <button
+                type="button"
+                onClick={handleResetDefault}
+                className="text-[11px] text-blue-600 hover:underline font-semibold flex items-center gap-1"
+              >
+                <RotateCcw size={12} /> รีเซ็ตเป็น URL ค่าเริ่มต้น
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="https://script.google.com/macros/s/.../exec"
+                value={localUrl}
+                onChange={e => setLocalUrl(e.target.value)}
+                className="flex-1 bg-white border border-slate-300 text-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
+              />
+              <button
+                type="button"
+                onClick={handleCopyUrl}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-semibold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1 shrink-0"
+              >
+                คัดลอก URL
+              </button>
+            </div>
+          </div>
+
+          {/* Settings Options */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            {/* Toggle Hidden Banner */}
+            <div
+              onClick={() => setLocalHidden(!localHidden)}
+              className={`p-3.5 rounded-xl border cursor-pointer transition flex items-center justify-between ${
+                localHidden ? 'bg-slate-100 border-slate-300 text-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                {localHidden ? <EyeOff size={18} className="text-slate-500" /> : <Eye size={18} className="text-emerald-600" />}
+                <div>
+                  <div className="text-xs font-bold">ซ่อนแถบ URL บนหน้าหลัก</div>
+                  <div className="text-[11px] text-slate-500">{localHidden ? 'ปัจจุบัน: ซ่อนแถบ URL อยู่' : 'ปัจจุบัน: แสดงแถบ URL อยู่'}</div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={localHidden}
+                onChange={() => {}}
+                className="rounded text-blue-600 cursor-pointer"
+              />
+            </div>
+
+            {/* Help Guide Action */}
+            <div
+              onClick={() => {
+                onClose();
+                onOpenHelp();
+              }}
+              className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/60 hover:bg-blue-100/80 text-blue-900 cursor-pointer transition flex items-center justify-between"
+            >
+              <div className="flex items-center gap-2.5">
+                <HelpCircle size={18} className="text-blue-600" />
+                <div>
+                  <div className="text-xs font-bold">คู่มือการติดตั้ง Google Apps Script</div>
+                  <div className="text-[11px] text-blue-700">ดูโค้ดและวิธีนำ Web App URL มาใส่</div>
+                </div>
+              </div>
+              <span className="text-xs text-blue-600 font-bold">เปิดคู่มือ ➔</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Footer */}
         <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
           <button onClick={onClose} className="px-4 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl transition">
             ยกเลิก
           </button>
           <button onClick={handleSave} className="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md transition flex items-center gap-1.5">
-            <Check size={14} /> บันทึกการจัดกลุ่ม Ads
+            <Check size={14} /> บันทึกการตั้งค่า Apps Script
           </button>
         </div>
       </div>
@@ -382,9 +900,17 @@ export default function App() {
   
   // --- Script Web App URL ---
   const [scriptUrl, setScriptUrl] = useState<string>(() => {
-    return localStorage.getItem('gas_script_url') || DEFAULT_SCRIPT_URL;
+    const saved = localStorage.getItem('gas_script_url');
+    if (!saved || saved.includes('AKfycbz_pasaya') || saved.includes('default_google')) {
+      return DEFAULT_SCRIPT_URL;
+    }
+    return saved;
+  });
+  const [isScriptUrlHidden, setIsScriptUrlHidden] = useState<boolean>(() => {
+    return localStorage.getItem('gas_script_hidden') !== 'false';
   });
   const [showGasHelp, setShowGasHelp] = useState<boolean>(false);
+  const [isGasModalOpen, setIsGasModalOpen] = useState<boolean>(false);
 
   // --- Realtime & Alias States ---
   const [isRealtimeSync, setIsRealtimeSync] = useState<boolean>(true);
@@ -1319,6 +1845,14 @@ export default function App() {
             </button>
 
             <button 
+              onClick={() => setIsGasModalOpen(true)}
+              className="flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3.5 py-2 rounded-xl text-xs font-semibold transition shadow-sm"
+            >
+              <Database size={14} className="text-emerald-600" />
+              จัดการ Apps Script
+            </button>
+
+            <button 
               onClick={() => setShowGasHelp(true)}
               className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-medium transition"
             >
@@ -1351,28 +1885,40 @@ export default function App() {
         </header>
 
         {/* Script URL & Realtime Indicator Box */}
-        <div className="bg-slate-900 text-slate-100 p-4 rounded-2xl shadow-sm border border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 shrink-0">
-            <Wifi className="text-emerald-400 shrink-0" size={18} />
-            <span className="font-semibold text-slate-200">Google Apps Script Web App (Online Sync):</span>
+        {!isScriptUrlHidden && (
+          <div className="bg-slate-900 text-slate-100 p-4 rounded-2xl shadow-sm border border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 shrink-0">
+              <Wifi className="text-emerald-400 shrink-0" size={18} />
+              <span className="font-semibold text-slate-200">Google Apps Script Web App (Online Sync):</span>
+            </div>
+            <div className="flex-1 flex gap-2">
+              <input 
+                type="text" 
+                placeholder="https://script.google.com/macros/s/.../exec"
+                value={scriptUrl}
+                onChange={(e) => handleScriptUrlChange(e.target.value)}
+                className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 placeholder-slate-500 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-400"
+              />
+              <button 
+                onClick={() => fetchCloudData(false)}
+                disabled={!scriptUrl}
+                className="bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 text-white px-3.5 py-1.5 rounded-lg font-medium transition shrink-0 flex items-center gap-1"
+              >
+                <RefreshCw size={14} /> Sync เดี๋ยวนี้
+              </button>
+              <button 
+                onClick={() => {
+                  setIsScriptUrlHidden(true);
+                  localStorage.setItem('gas_script_hidden', 'true');
+                }}
+                title="ซ่อนแถบ Google Apps Script URL"
+                className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 px-3 py-1.5 rounded-lg font-medium transition shrink-0 flex items-center gap-1.5"
+              >
+                <EyeOff size={14} /> ซ่อน URL
+              </button>
+            </div>
           </div>
-          <div className="flex-1 flex gap-2">
-            <input 
-              type="text" 
-              placeholder="https://script.google.com/macros/s/.../exec"
-              value={scriptUrl}
-              onChange={(e) => handleScriptUrlChange(e.target.value)}
-              className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 placeholder-slate-500 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-400"
-            />
-            <button 
-              onClick={() => fetchCloudData(false)}
-              disabled={!scriptUrl}
-              className="bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 text-white px-3.5 py-1.5 rounded-lg font-medium transition shrink-0 flex items-center gap-1"
-            >
-              <RefreshCw size={14} /> Sync เดี๋ยวนี้
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* File Upload Section when no files loaded */}
         {!(mainData.length > 0 && statusData.length > 0) && (
@@ -2378,6 +2924,21 @@ export default function App() {
               rawAdsList={rawAdsList}
               aliasMap={adsAliasMap} 
               onSaveAliasMap={handleSaveAdsAliasMap} 
+            />
+
+            {/* Google Apps Script Manager Modal */}
+            <GasManagerModal
+              isOpen={isGasModalOpen}
+              onClose={() => setIsGasModalOpen(false)}
+              scriptUrl={scriptUrl}
+              onSaveScriptUrl={(newUrl) => handleScriptUrlChange(newUrl)}
+              isScriptUrlHidden={isScriptUrlHidden}
+              onToggleHidden={(hidden) => {
+                setIsScriptUrlHidden(hidden);
+                localStorage.setItem('gas_script_hidden', hidden ? 'true' : 'false');
+              }}
+              onSyncNow={() => fetchCloudData(false)}
+              onOpenHelp={() => setShowGasHelp(true)}
             />
           </>
         )}
